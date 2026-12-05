@@ -66,7 +66,7 @@
   </div>
 
 <script>
-  const RENDER_BACKEND_URL = "https://YOUR-RENDER-APP.onrender.com/api/clone-voice"; // Apna Render URL yahan daalein
+  const RENDER_BACKEND_URL = "https://api-clone-voice.onrender.com/api/clone-voice";
 
   const videoPlayer = document.getElementById('videoPlayer');
   const videoInput = document.getElementById('videoInput');
@@ -78,7 +78,7 @@
   const charList = document.getElementById('charList');
 
   let mediaRecorder, audioChunks = [], lastStartTime = 0;
-  let recordedClips = []; // { id, startTime, charName, blob, url }
+  let recordedClips = [];
   let selectedCharId = "original";
   let db;
 
@@ -146,7 +146,6 @@
       let finalBlob = rawBlob;
       let charLabel = "My Voice";
 
-      // Agar koi Saved Character select hai toh Render Backend se Exact Clone karein
       if (selectedCharId !== "original") {
         const charObj = await new Promise(res => {
           db.transaction("characters").objectStore("characters").get(Number(selectedCharId)).onsuccess = e => res(e.target.result);
@@ -173,7 +172,7 @@
       statusText.textContent = `Line save ho gayi (${lastStartTime.toFixed(1)}s par). Galti hui ho toh 'Last Galti Undo' dabayein!`;
     };
 
-    videoPlayer.muted = true; // Video mute hokar chalega taaki honth dikhein
+    videoPlayer.muted = true;
     videoPlayer.play();
     mediaRecorder.start();
     recBtn.disabled = true;
@@ -187,7 +186,6 @@
     stopBtn.disabled = true;
   };
 
-  // Galti hone par sirf aakhiri line hatakar video ko wapas usi second par le jaana
   undoBtn.onclick = () => {
     if (recordedClips.length === 0) return alert("Undo karne ke liye koi clip nahi hai.");
     const removed = recordedClips.pop();
@@ -219,7 +217,7 @@
     `).join('');
   }
 
-  // --- 2-HOUR / 1000MB+ OFFLINE BGM EXTRACTOR (NO SERVER UPLOAD LIMIT) ---
+  // --- 2-HOUR / 1000MB+ OFFLINE BGM EXTRACTOR ---
   document.getElementById('extractBgmBtn').onclick = async () => {
     const file = videoInput.files[0];
     if (!file) return alert("Pehle upar se apna video select karein!");
@@ -230,7 +228,6 @@
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const audioBuf = await audioCtx.decodeAudioData(arrayBuf);
 
-    // Center-Channel Vocal Cancellation (Dialogues hatakar stereo BGM bachata hai)
     const length = audioBuf.length;
     const sampleRate = audioBuf.sampleRate;
     const outBuf = audioCtx.createBuffer(2, length, sampleRate);
@@ -240,7 +237,7 @@
     const outR = outBuf.getChannelData(1);
 
     for (let i = 0; i < length; i++) {
-      const side = (L[i] - R[i]) * 0.85; // Center voice remove
+      const side = (L[i] - R[i]) * 0.85;
       outL[i] = side;
       outR[i] = -side;
     }
@@ -281,7 +278,6 @@
     a.click();
   };
 
-  // Helper: AudioBuffer to WAV
   function audioBufferToWav(buffer) {
     const numOfChan = buffer.numberOfChannels, length = buffer.length * numOfChan * 2 + 44;
     const out = new ArrayBuffer(length), view = new DataView(out), channels = [];
