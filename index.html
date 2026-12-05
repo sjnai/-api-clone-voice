@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dubbed.in — Pro Mobile Dubbing Studio</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body { background: #0f172a; color: #f8fafc; margin: 0; padding: 14px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 14px; margin-bottom: 14px; border: 1px solid #334155; }
+    h2 { margin: 0 0 10px; font-size: 16px; color: #38bdf8; }
+    video { width: 100%; border-radius: 8px; background: #000; max-height: 240px; }
+    button { background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; margin: 4px 4px 4px 0; }
+    button.rec { background: #dc2626; }
+    button.sec { background: #475569; }
+    button.char-btn { background: #0f172a; border: 1.5px solid #38bdf8; color: #e2e8f0; }
+    button.char-btn.active { background: #0284c7; color: #fff; border-color: #fff; }
+    input[type="text"], input[type="file"] { width: 100%; padding: 8px; margin: 6px 0; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    .clip-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 8px 10px; border-radius: 8px; margin-top: 8px; font-size: 13px; }
+    .badge { font-size: 11px; background: #0369a1; padding: 2px 6px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+  <!-- 1. VIDEO + LIVE DUBBING + MISTAKE UNDO -->
+  <div class="card">
+    <h2>1. Video Live Dubbing (Galti Ho Toh Ek Tap Mein Undo)</h2>
+    <input type="file" id="videoInput" accept="video/*" />
+    <video id="videoPlayer" controls playsinline></video>
+    <div style="margin-top:8px;">
+      <button id="recBtn" class="rec">🎙️ Start Live Dubbing</button>
+      <button id="stopBtn" class="sec" disabled>⏹️ Stop & Save Line</button>
+      <button id="undoBtn" class="sec">↩️ Last Galti Undo (Re-record)</button>
+    </div>
+    <p id="statusText" style="font-size:12px; color:#94a3b8; margin:6px 0 0;">Video select karein, character chunein, aur Start dabayein (video mute hokar chalega).</p>
+  </div>
+
+  <!-- 2. SAVED CHARACTER VOICES (ONE-TAP TOUCH) -->
+  <div class="card">
+    <h2>2. Saved Character Voices (Ek Baar Save, Hamesha Direct Touch)</h2>
+    <div id="charList">
+      <button class="char-btn active" data-id="original">🎤 My Original Voice</button>
+    </div>
+    <hr style="border-color:#334155; margin:12px 0;">
+    <details>
+      <summary style="cursor:pointer; color:#38bdf8; font-size:13px;">+ Naya Character Voice Save Karein (Sweet Girl / Villain)</summary>
+      <input type="text" id="charName" placeholder="Character ka naam (jaise: Sweet Girl 1)" />
+      <input type="file" id="charSample" accept="audio/*" />
+      <button id="saveCharBtn">💾 Permanently Save Character</button>
+    </details>
+  </div>
+
+  <!-- 3. RECORDED DIALOGUE CLIPS & EXPORT -->
+  <div class="card">
+    <h2>3. Recorded Dialogues Timeline</h2>
+    <div id="clipsContainer">Abhi koi line record nahi hui hai.</div>
+    <button id="exportAllBtn" style="margin-top:10px; background:#16a34a;">⬇️ Merge & Download Final Dubbed Audio (WAV)</button>
+  </div>
+
+  <!-- 4. 2-HOUR / 1000MB+ BGM EXTRACTOR -->
+  <div class="card">
+    <h2>4. 2-Hour / 1000MB+ BGM Extractor (No Limit)</h2>
+    <p style="font-size:12px; color:#94a3b8; margin:0 0 8px;">Upar upload kiye gaye 2-ghante ya 1GB+ video se bina server limit ke direct BGM nikaalein:</p>
+    <button id="extractBgmBtn">🎵 Extract Full Clean BGM (Offline)</button>
+    <p id="bgmStatus" style="font-size:12px; color:#38bdf8; margin-top:6px;"></p>
+  </div>
+
+<script>
+  const RENDER_BACKEND_URL = "https://YOUR-RENDER-APP.onrender.com/api/clone-voice"; // Apna Render URL yahan daalein
+
+  const videoPlayer = document.getElementById('videoPlayer');
+  const videoInput = document.getElementById('videoInput');
+  const recBtn = document.getElementById('recBtn');
+  const stopBtn = document.getElementById('stopBtn');
+  const undoBtn = document.getElementById('undoBtn');
+  const statusText = document.getElementById('statusText');
+  const clipsContainer = document.getElementById('clipsContainer');
+  const charList = document.getElementById('charList');
+
+  let mediaRecorder, audioChunks = [], lastStartTime = 0;
+  let recordedClips = []; // { id, startTime, charName, blob, url }
+  let selectedCharId = "original";
+  let db;
+
+  // --- INDEXEDDB: PERMANENT CHARACTER STORAGE ---
+  const req = indexedDB.open("DubbedInVoicesDB", 1);
+  req.onupgradeneeded = e => {
+    db = e.target.result;
+    db.createObjectStore("characters", { keyPath: "id", autoIncrement: true });
+  };
+  req.onsuccess = e => { db = e.target.result; loadSavedCharacters(); };
+
+  function loadSavedCharacters() {
+    const tx = db.transaction("characters", "readonly");
+    tx.objectStore("characters").getAll().onsuccess = e => {
+      charList.innerHTML = `<button class="char-btn ${selectedCharId === 'original' ? 'active' : ''}" onclick="selectChar('original', this)">🎤 My Original Voice</button>`;
+      e.target.result.forEach(c => {
+        const btn = document.createElement('button');
+        btn.className = `char-btn ${selectedCharId == c.id ? 'active' : ''}`;
+        btn.textContent = `✨ ${c.name}`;
+        btn.onclick = () => selectChar(c.id, btn);
+        charList.appendChild(btn);
+      });
+    };
+  }
+
+  window.selectChar = (id, btnEl) => {
+    selectedCharId = id;
+    document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
+    btnEl.classList.add('active');
+  };
+
+  document.getElementById('saveCharBtn').onclick = () => {
+    const name = document.getElementById('charName').value.trim();
+    const file = document.getElementById('charSample').files[0];
+    if (!name || !file) return alert("Naam aur audio sample dono daalein!");
+    const tx = db.transaction("characters", "readwrite");
+    tx.objectStore("characters").add({ name, sampleBlob: file });
+    tx.oncomplete = () => {
+      document.getElementById('charName').value = "";
+      loadSavedCharacters();
+      alert(`${name} save ho gaya! Ab seedha button par touch karke dub karein.`);
+    };
+  };
+
+  // --- VIDEO LOAD ---
+  videoInput.onchange = e => {
+    const file = e.target.files[0];
+    if (file) videoPlayer.src = URL.createObjectURL(file);
+  };
+
+  // --- LIVE DUBBING + MISTAKE UNDO ---
+  recBtn.onclick = async () => {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    mediaRecorder = new MediaRecorder(stream);
+    audioChunks = [];
+    lastStartTime = videoPlayer.currentTime;
+
+    mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+    mediaRecorder.onstop = async () => {
+      videoPlayer.pause();
+      const rawBlob = new Blob(audioChunks, { type: 'audio/webm' });
+      statusText.textContent = "Processing voice...";
+
+      let finalUrl = URL.createObjectURL(rawBlob);
+      let finalBlob = rawBlob;
+      let charLabel = "My Voice";
+
+      // Agar koi Saved Character select hai toh Render Backend se Exact Clone karein
+      if (selectedCharId !== "original") {
+        const charObj = await new Promise(res => {
+          db.transaction("characters").objectStore("characters").get(Number(selectedCharId)).onsuccess = e => res(e.target.result);
+        });
+        charLabel = charObj.name;
+        statusText.textContent = `${charLabel} ki awaaz mein badla ja raha hai...`;
+        const fd = new FormData();
+        fd.append("source", rawBlob, "source.webm");
+        fd.append("target", charObj.sampleBlob, "target.wav");
+        try {
+          const resp = await fetch(RENDER_BACKEND_URL, { method: "POST", body: fd });
+          const data = await resp.json();
+          if (data.success) {
+            finalUrl = data.audioUrl;
+            finalBlob = await (await fetch(finalUrl)).blob();
+          }
+        } catch (err) {
+          alert("Backend connect nahi hua, original voice save ki gayi hai.");
+        }
+      }
+
+      recordedClips.push({ id: Date.now(), startTime: lastStartTime, charName: charLabel, blob: finalBlob, url: finalUrl });
+      renderClips();
+      statusText.textContent = `Line save ho gayi (${lastStartTime.toFixed(1)}s par). Galti hui ho toh 'Last Galti Undo' dabayein!`;
+    };
+
+    videoPlayer.muted = true; // Video mute hokar chalega taaki honth dikhein
+    videoPlayer.play();
+    mediaRecorder.start();
+    recBtn.disabled = true;
+    stopBtn.disabled = false;
+    statusText.textContent = "🔴 Live Recording chal rahi hai... Character ke honth dekhkar bolein!";
+  };
+
+  stopBtn.onclick = () => {
+    mediaRecorder.stop();
+    recBtn.disabled = false;
+    stopBtn.disabled = true;
+  };
+
+  // Galti hone par sirf aakhiri line hatakar video ko wapas usi second par le jaana
+  undoBtn.onclick = () => {
+    if (recordedClips.length === 0) return alert("Undo karne ke liye koi clip nahi hai.");
+    const removed = recordedClips.pop();
+    videoPlayer.currentTime = removed.startTime;
+    renderClips();
+    statusText.textContent = `↩️ Galti hata di gayi! Video wapas ${removed.startTime.toFixed(1)}s par aa gaya hai, ab dobara Start dabayein.`;
+  };
+
+  function deleteClip(id, time) {
+    recordedClips = recordedClips.filter(c => c.id !== id);
+    videoPlayer.currentTime = time;
+    renderClips();
+    statusText.textContent = `Clip delete ho gayi. Video ${time.toFixed(1)}s par set hai—ab dobara record kar sakte hain.`;
+  }
+
+  function renderClips() {
+    if (recordedClips.length === 0) {
+      clipsContainer.innerHTML = "Abhi koi line record nahi hui hai.";
+      return;
+    }
+    clipsContainer.innerHTML = recordedClips.map(c => `
+      <div class="clip-item">
+        <div>
+          <span class="badge">${c.startTime.toFixed(1)}s</span> <b>${c.charName}</b>
+          <audio src="${c.url}" controls style="height:26px; vertical-align:middle; margin-left:6px;"></audio>
+        </div>
+        <button class="sec" style="padding:4px 8px; font-size:12px;" onclick="deleteClip(${c.id}, ${c.startTime})">🗑️ Re-record</button>
+      </div>
+    `).join('');
+  }
+
+  // --- 2-HOUR / 1000MB+ OFFLINE BGM EXTRACTOR (NO SERVER UPLOAD LIMIT) ---
+  document.getElementById('extractBgmBtn').onclick = async () => {
+    const file = videoInput.files[0];
+    if (!file) return alert("Pehle upar se apna video select karein!");
+    const bgmStatus = document.getElementById('bgmStatus');
+    bgmStatus.textContent = "⏳ Large file decode ho rahi hai (100% offline, koi MB limit nahi)...";
+
+    const arrayBuf = await file.arrayBuffer();
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const audioBuf = await audioCtx.decodeAudioData(arrayBuf);
+
+    // Center-Channel Vocal Cancellation (Dialogues hatakar stereo BGM bachata hai)
+    const length = audioBuf.length;
+    const sampleRate = audioBuf.sampleRate;
+    const outBuf = audioCtx.createBuffer(2, length, sampleRate);
+    const L = audioBuf.getChannelData(0);
+    const R = audioBuf.numberOfChannels > 1 ? audioBuf.getChannelData(1) : L;
+    const outL = outBuf.getChannelData(0);
+    const outR = outBuf.getChannelData(1);
+
+    for (let i = 0; i < length; i++) {
+      const side = (L[i] - R[i]) * 0.85; // Center voice remove
+      outL[i] = side;
+      outR[i] = -side;
+    }
+
+    const wavBlob = audioBufferToWav(outBuf);
+    const dlUrl = URL.createObjectURL(wavBlob);
+    bgmStatus.innerHTML = `✅ BGM Taiyar Hai! <a href="${dlUrl}" download="Clean_BGM.wav" style="color:#4ade80; font-weight:bold;">Yahan Touch Karke Download Karein</a>`;
+  };
+
+  // --- MERGE ALL CLIPS BY TIMESTAMP & EXPORT ---
+  document.getElementById('exportAllBtn').onclick = async () => {
+    if (recordedClips.length === 0) return alert("Pehle kam se kam ek line record karein!");
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const decodedList = [];
+    let maxDuration = 0;
+
+    for (const clip of recordedClips) {
+      const buf = await audioCtx.decodeAudioData(await clip.blob.arrayBuffer());
+      decodedList.push({ startTime: clip.startTime, buf });
+      maxDuration = Math.max(maxDuration, clip.startTime + buf.duration);
+    }
+
+    const finalBuf = audioCtx.createBuffer(1, Math.ceil(maxDuration * audioCtx.sampleRate), audioCtx.sampleRate);
+    const outData = finalBuf.getChannelData(0);
+
+    for (const item of decodedList) {
+      const offset = Math.floor(item.startTime * audioCtx.sampleRate);
+      const chData = item.buf.getChannelData(0);
+      for (let i = 0; i < chData.length; i++) {
+        if (offset + i < outData.length) outData[offset + i] += chData[i];
+      }
+    }
+
+    const wavBlob = audioBufferToWav(finalBuf);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(wavBlob);
+    a.download = "Dubbed_Full_Track.wav";
+    a.click();
+  };
+
+  // Helper: AudioBuffer to WAV
+  function audioBufferToWav(buffer) {
+    const numOfChan = buffer.numberOfChannels, length = buffer.length * numOfChan * 2 + 44;
+    const out = new ArrayBuffer(length), view = new DataView(out), channels = [];
+    let sample, offset = 0, pos = 0;
+    const setUint16 = d => { view.setUint16(pos, d, true); pos += 2; };
+    const setUint32 = d => { view.setUint32(pos, d, true); pos += 4; };
+    setUint32(0x46464952); setUint32(length - 8); setUint32(0x45564157);
+    setUint32(0x20746d66); setUint32(16); setUint16(1); setUint16(numOfChan);
+    setUint32(buffer.sampleRate); setUint32(buffer.sampleRate * 2 * numOfChan);
+    setUint16(numOfChan * 2); setUint16(16); setUint32(0x61746164); setUint32(length - pos - 4);
+    for (let i = 0; i < numOfChan; i++) channels.push(buffer.getChannelData(i));
+    while (pos < length) {
+      for (let i = 0; i < numOfChan; i++) {
+        sample = Math.max(-1, Math.min(1, channels[i][offset]));
+        view.setInt16(pos, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+        pos += 2;
+      }
+      offset++;
+    }
+    return new Blob([out], { type: "audio/wav" });
+  }
+</script>
+</body>
+</html>
