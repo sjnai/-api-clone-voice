@@ -16,32 +16,34 @@ app.post('/api/clone-voice', upload.fields([{ name: 'source' }, { name: 'target'
     const sourceAudio = req.files['source'][0];
     const targetAudio = req.files['target'][0];
 
-    const { Client } = await import('@gradio/client');
+    const { Client, handle_file } = await import('@gradio/client');
     const client = await Client.connect("Plachta/Seed-VC");
 
-    // Seed-VC ke updated parameters ke saath call
-    const result = await client.predict("/predict", {
-      source_audio_path: new Blob([sourceAudio.buffer], { type: sourceAudio.mimetype || 'audio/webm' }),
-      target_audio_path: new Blob([targetAudio.buffer], { type: targetAudio.mimetype || 'audio/wav' }),
-      diffusion_steps: 10,
-      length_adjust: 1.0,
-      inference_cfg_rate: 0.7,
-      f0_condition: true,
-      auto_f0_adjust: true,
-      pitch_shift: 0
-    });
+    const sourceBlob = new Blob([sourceAudio.buffer], { type: 'audio/wav' });
+    const targetBlob = new Blob([targetAudio.buffer], { type: 'audio/wav' });
+
+    const result = await client.predict("/predict", [
+      handle_file(sourceBlob),
+      handle_file(targetBlob),
+      10,    // diffusion_steps
+      1.0,   // length_adjust
+      0.7,   // inference_cfg_rate
+      true,  // f0_condition
+      true,  // auto_f0_adjust
+      0      // pitch_shift
+    ]);
 
     const outData = Array.isArray(result.data) ? result.data[0] : result.data;
     const audioUrl = typeof outData === 'string' ? outData : outData?.url;
 
     if (!audioUrl) {
-      throw new Error('Hugging Face se empty audio URL aaya');
+      throw new Error('AI ne empty response bheja');
     }
 
     res.json({ success: true, audioUrl });
   } catch (err) {
     console.error('Clone Error:', err);
-    res.status(500).json({ success: false, error: err.message || 'AI Space busy hai' });
+    res.status(500).json({ success: false, error: err.message || String(err) });
   }
 });
 
