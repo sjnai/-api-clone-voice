@@ -19,7 +19,7 @@
     .char-btn { background: transparent; border: none; color: #e2e8f0; margin: 0; padding: 8px 10px; }
     .char-wrap.active .char-btn { color: #fff; }
     .del-char { background: #dc2626; color: #fff; border: none; padding: 8px 9px; margin: 0; font-size: 12px; border-radius: 0; }
-    input[type="text"], input[type="file"] { width: 100%; padding: 8px; margin: 6px 0; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
+    input[type="text"], input[type="file"], select { width: 100%; padding: 8px; margin: 6px 0; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
     .clip-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 8px 10px; border-radius: 8px; margin-top: 8px; font-size: 13px; flex-wrap: wrap; gap: 6px; }
     .badge { font-size: 11px; background: #0369a1; padding: 2px 6px; border-radius: 4px; }
     .server-pill { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: #334155; color: #fbbf24; }
@@ -44,14 +44,20 @@
     <p id="statusText" style="font-size:12px; color:#94a3b8; margin:6px 0 0;">Video select karein, neeche se character chunein, aur Start dabayein.</p>
   </div>
 
-  <!-- 2. SAVED CHARACTER VOICES (ONE-TAP TOUCH + DELETE) -->
+  <!-- 2. SAVED CHARACTER VOICES -->
   <div class="card">
     <h2>2. Saved Character Voices (Direct Touch)</h2>
     <div id="charList"></div>
     <hr style="border-color:#334155; margin:12px 0;">
     <details open>
-      <summary style="cursor:pointer; color:#38bdf8; font-size:13px;">+ Naya Character Voice Save Karein (Sweet Girl / Villain)</summary>
-      <input type="text" id="charName" placeholder="Character ka naam (jaise: Sweet Girl 1)" />
+      <summary style="cursor:pointer; color:#38bdf8; font-size:13px;">+ Naya Character Voice Save Karein</summary>
+      <input type="text" id="charName" placeholder="Character ka naam (jaise: Sweet Girl / Boy)" />
+      <select id="charTone">
+        <option value="1.22">👧 Girl / Sweet Voice (High Pitch)</option>
+        <option value="0.88">👦 Boy / Hero Voice (Deep Pitch)</option>
+        <option value="0.78">🧙‍♂️ Old Master / Heavy Villain</option>
+        <option value="1.0">🎤 Natural Tone (Only AI Sample)</option>
+      </select>
       <input type="file" id="charSample" accept="audio/*,video/*" />
       <button id="saveCharBtn">💾 Permanently Save Character</button>
     </details>
@@ -91,19 +97,20 @@
   let selectedCharId = "original";
   let db;
 
-  // --- AUTO WAKE-UP RENDER SERVER ON PAGE LOAD ---
   async function wakeServer() {
     try {
-      await fetch(RENDER_BASE, { mode: 'no-cors' });
-      serverStatus.textContent = "🟢 AI Server Ready";
-      serverStatus.classList.add("ready");
+      const r = await fetch(RENDER_BASE);
+      if (r.ok) {
+        serverStatus.textContent = "🟢 AI Server Ready";
+        serverStatus.classList.add("ready");
+      }
     } catch (e) {
       serverStatus.textContent = "🟠 Offline Mode Ready";
     }
   }
   wakeServer();
 
-  // --- INDEXEDDB: PERMANENT CHARACTER STORAGE ---
+  // --- INDEXEDDB ---
   const req = indexedDB.open("DubbedInVoicesDB", 1);
   req.onupgradeneeded = e => {
     db = e.target.result;
@@ -131,10 +138,7 @@
     };
   }
 
-  window.selectChar = (id) => {
-    selectedCharId = id;
-    loadSavedCharacters();
-  };
+  window.selectChar = (id) => { selectedCharId = id; loadSavedCharacters(); };
 
   window.deleteChar = (id) => {
     if (!confirm("Kya is character ko delete karna hai?")) return;
@@ -148,40 +152,39 @@
 
   document.getElementById('saveCharBtn').onclick = () => {
     const name = document.getElementById('charName').value.trim();
+    const toneRate = parseFloat(document.getElementById('charTone').value);
     const file = document.getElementById('charSample').files[0];
     if (!name || !file) return alert("Naam aur audio sample dono daalein!");
     const tx = db.transaction("characters", "readwrite");
-    tx.objectStore("characters").add({ name, sampleBlob: file });
+    tx.objectStore("characters").add({ name, toneRate, sampleBlob: file });
     tx.oncomplete = () => {
       document.getElementById('charName').value = "";
       document.getElementById('charSample').value = "";
       loadSavedCharacters();
-      alert(`${name} save ho gaya! Ab seedha button par touch karke dub karein.`);
+      alert(`${name} save ho gaya!`);
     };
   };
 
-  // --- VIDEO LOAD ---
   videoInput.onchange = e => {
     const file = e.target.files[0];
     if (file) {
       videoPlayer.src = URL.createObjectURL(file);
       videoPlayer.load();
-      statusText.textContent = `Video load ho gaya (${file.name}). Ab character chunein aur Start dabayein!`;
+      statusText.textContent = `Video load ho gaya (${file.name}).`;
     }
   };
 
-  // --- OFFLINE VOICE BOOST + SWEET PITCH FALLBACK ---
-  async function processOfflineVoice(blob, makeSweetGirl) {
+  // --- CHARACTER-SPECIFIC PITCH + GAIN PROCESSOR ---
+  async function processOfflineVoice(blob, customRate) {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const buf = await audioCtx.decodeAudioData(await blob.arrayBuffer());
-    const rate = makeSweetGirl ? 1.28 : 1.0; // Girl pitch shift if AI busy
+    const rate = customRate || 1.0;
     const newLen = Math.floor(buf.length / rate);
     const offlineCtx = new OfflineAudioContext(1, newLen, buf.sampleRate);
     const src = offlineCtx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
 
-    // Mic Volume Boost (1.8x) for Vivo phone mic
     const gainNode = offlineCtx.createGain();
     gainNode.gain.value = 1.8;
 
@@ -192,7 +195,6 @@
     return audioBufferToWav(rendered);
   }
 
-  // --- LIVE DUBBING + MISTAKE UNDO ---
   recBtn.onclick = async () => {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     mediaRecorder = new MediaRecorder(stream);
@@ -204,16 +206,16 @@
       videoPlayer.pause();
       const rawBlob = new Blob(audioChunks, { type: 'audio/webm' });
 
-      let finalBlob = await processOfflineVoice(rawBlob, false);
+      let finalBlob = await processOfflineVoice(rawBlob, 1.0);
       let finalUrl = URL.createObjectURL(finalBlob);
-      let charLabel = "My Voice (Boosted)";
+      let charLabel = "My Voice";
 
       if (selectedCharId !== "original") {
         const charObj = await new Promise(res => {
           db.transaction("characters").objectStore("characters").get(Number(selectedCharId)).onsuccess = e => res(e.target.result);
         });
         charLabel = charObj.name;
-        statusText.textContent = `⏳ ${charLabel} ki awaaz ban rahi hai (20-30 sec rukhein)...`;
+        statusText.textContent = `⏳ ${charLabel} ki AI voice ban rahi hai...`;
 
         const fd = new FormData();
         fd.append("source", rawBlob, "source.webm");
@@ -225,16 +227,17 @@
           if (data.success && data.audioUrl) {
             finalUrl = data.audioUrl;
             finalBlob = await (await fetch(finalUrl)).blob();
-            statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar ho gayi!`;
+            statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar!`;
           } else {
-            throw new Error(data.error || "AI busy");
+            throw new Error(data.error || "Server error");
           }
         } catch (err) {
-          // Offline Sweet-Girl Pitch Backup agar AI server busy ho
-          finalBlob = await processOfflineVoice(rawBlob, true);
+          // Har character ka apna alag toneRate use hoga (Girl=1.22, Boy=0.88)
+          const fallbackRate = charObj.toneRate || (charObj.name.toLowerCase().includes('girl') ? 1.22 : 0.88);
+          finalBlob = await processOfflineVoice(rawBlob, fallbackRate);
           finalUrl = URL.createObjectURL(finalBlob);
-          charLabel = charObj.name + " (Sweet Pitch)";
-          statusText.textContent = `⚡ AI Server busy tha, isliye offline Sweet Pitch voice bana di gayi hai!`;
+          charLabel = `${charObj.name} (Offline Tone)`;
+          statusText.textContent = `⚠️ AI Error (${err.message}) — isliye ${charObj.name} ka alag offline tone lagaya gaya hai.`;
         }
       } else {
         statusText.textContent = `✅ Line save ho gayi (${lastStartTime.toFixed(1)}s par).`;
@@ -249,7 +252,7 @@
     mediaRecorder.start();
     recBtn.disabled = true;
     stopBtn.disabled = false;
-    statusText.textContent = "🔴 Live Recording chal rahi hai... Character ke honth dekhkar bolein!";
+    statusText.textContent = "🔴 Live Recording chal rahi hai...";
   };
 
   stopBtn.onclick = () => {
@@ -270,7 +273,6 @@
     recordedClips = recordedClips.filter(c => c.id !== id);
     videoPlayer.currentTime = time;
     renderClips();
-    statusText.textContent = `Clip delete ho gayi. Video ${time.toFixed(1)}s par set hai.`;
   };
 
   function renderClips() {
@@ -289,12 +291,11 @@
     `).join('');
   }
 
-  // --- 2-HOUR / 1000MB+ OFFLINE BGM EXTRACTOR ---
   document.getElementById('extractBgmBtn').onclick = async () => {
     const file = videoInput.files[0];
     if (!file) return alert("Pehle upar se apna video select karein!");
     const bgmStatus = document.getElementById('bgmStatus');
-    bgmStatus.textContent = "⏳ Large file decode ho rahi hai (100% offline, koi MB limit nahi)...";
+    bgmStatus.textContent = "⏳ BGM extract ho raha hai...";
 
     const arrayBuf = await file.arrayBuffer();
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -319,7 +320,6 @@
     bgmStatus.innerHTML = `✅ BGM Taiyar Hai! <a href="${dlUrl}" download="Clean_BGM.wav" style="color:#4ade80; font-weight:bold;">Yahan Touch Karke Download Karein</a>`;
   };
 
-  // --- MERGE ALL CLIPS BY TIMESTAMP & EXPORT ---
   document.getElementById('exportAllBtn').onclick = async () => {
     if (recordedClips.length === 0) return alert("Pehle kam se kam ek line record karein!");
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
