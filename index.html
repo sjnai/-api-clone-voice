@@ -8,44 +8,51 @@
     * { box-sizing: border-box; font-family: system-ui, sans-serif; }
     body { background: #0f172a; color: #f8fafc; margin: 0; padding: 14px; }
     .card { background: #1e293b; border-radius: 12px; padding: 14px; margin-bottom: 14px; border: 1px solid #334155; }
-    h2 { margin: 0 0 10px; font-size: 16px; color: #38bdf8; }
+    h2 { margin: 0 0 10px; font-size: 16px; color: #38bdf8; display: flex; justify-content: space-between; align-items: center; }
     video { width: 100%; border-radius: 8px; background: #000; max-height: 240px; }
     button { background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 8px; font-weight: 600; cursor: pointer; margin: 4px 4px 4px 0; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
     button.rec { background: #dc2626; }
     button.sec { background: #475569; }
-    button.char-btn { background: #0f172a; border: 1.5px solid #38bdf8; color: #e2e8f0; }
-    button.char-btn.active { background: #0284c7; color: #fff; border-color: #fff; }
+    .char-wrap { display: inline-flex; align-items: center; margin: 4px 6px 4px 0; background: #0f172a; border: 1.5px solid #38bdf8; border-radius: 8px; overflow: hidden; }
+    .char-wrap.active { background: #0284c7; border-color: #fff; }
+    .char-btn { background: transparent; border: none; color: #e2e8f0; margin: 0; padding: 8px 10px; }
+    .char-wrap.active .char-btn { color: #fff; }
+    .del-char { background: #dc2626; color: #fff; border: none; padding: 8px 9px; margin: 0; font-size: 12px; border-radius: 0; }
     input[type="text"], input[type="file"] { width: 100%; padding: 8px; margin: 6px 0; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #fff; }
-    .clip-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 8px 10px; border-radius: 8px; margin-top: 8px; font-size: 13px; }
+    .clip-item { display: flex; justify-content: space-between; align-items: center; background: #0f172a; padding: 8px 10px; border-radius: 8px; margin-top: 8px; font-size: 13px; flex-wrap: wrap; gap: 6px; }
     .badge { font-size: 11px; background: #0369a1; padding: 2px 6px; border-radius: 4px; }
+    .server-pill { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: #334155; color: #fbbf24; }
+    .server-pill.ready { background: #065f46; color: #6ee7b7; }
   </style>
 </head>
 <body>
 
   <!-- 1. VIDEO + LIVE DUBBING + MISTAKE UNDO -->
   <div class="card">
-    <h2>1. Video Live Dubbing (Galti Ho Toh Ek Tap Mein Undo)</h2>
+    <h2>
+      <span>1. Video Live Dubbing</span>
+      <span id="serverStatus" class="server-pill">🟡 AI Server Waking...</span>
+    </h2>
     <input type="file" id="videoInput" accept="video/*" />
-    <video id="videoPlayer" controls playsinline></video>
+    <video id="videoPlayer" controls playsinline preload="metadata"></video>
     <div style="margin-top:8px;">
       <button id="recBtn" class="rec">🎙️ Start Live Dubbing</button>
       <button id="stopBtn" class="sec" disabled>⏹️ Stop & Save Line</button>
-      <button id="undoBtn" class="sec">↩️ Last Galti Undo (Re-record)</button>
+      <button id="undoBtn" class="sec">↩️ Last Galti Undo</button>
     </div>
-    <p id="statusText" style="font-size:12px; color:#94a3b8; margin:6px 0 0;">Video select karein, character chunein, aur Start dabayein (video mute hokar chalega).</p>
+    <p id="statusText" style="font-size:12px; color:#94a3b8; margin:6px 0 0;">Video select karein, neeche se character chunein, aur Start dabayein.</p>
   </div>
 
-  <!-- 2. SAVED CHARACTER VOICES (ONE-TAP TOUCH) -->
+  <!-- 2. SAVED CHARACTER VOICES (ONE-TAP TOUCH + DELETE) -->
   <div class="card">
-    <h2>2. Saved Character Voices (Ek Baar Save, Hamesha Direct Touch)</h2>
-    <div id="charList">
-      <button class="char-btn active" data-id="original">🎤 My Original Voice</button>
-    </div>
+    <h2>2. Saved Character Voices (Direct Touch)</h2>
+    <div id="charList"></div>
     <hr style="border-color:#334155; margin:12px 0;">
-    <details>
+    <details open>
       <summary style="cursor:pointer; color:#38bdf8; font-size:13px;">+ Naya Character Voice Save Karein (Sweet Girl / Villain)</summary>
       <input type="text" id="charName" placeholder="Character ka naam (jaise: Sweet Girl 1)" />
-      <input type="file" id="charSample" accept="audio/*" />
+      <input type="file" id="charSample" accept="audio/*,video/*" />
       <button id="saveCharBtn">💾 Permanently Save Character</button>
     </details>
   </div>
@@ -60,13 +67,14 @@
   <!-- 4. 2-HOUR / 1000MB+ BGM EXTRACTOR -->
   <div class="card">
     <h2>4. 2-Hour / 1000MB+ BGM Extractor (No Limit)</h2>
-    <p style="font-size:12px; color:#94a3b8; margin:0 0 8px;">Upar upload kiye gaye 2-ghante ya 1GB+ video se bina server limit ke direct BGM nikaalein:</p>
+    <p style="font-size:12px; color:#94a3b8; margin:0 0 8px;">Upar upload kiye gaye 2-ghante ya 1GB+ video se bina limit ke direct BGM nikaalein:</p>
     <button id="extractBgmBtn">🎵 Extract Full Clean BGM (Offline)</button>
     <p id="bgmStatus" style="font-size:12px; color:#38bdf8; margin-top:6px;"></p>
   </div>
 
 <script>
-  const RENDER_BACKEND_URL = "https://api-clone-voice.onrender.com/api/clone-voice";
+  const RENDER_BASE = "https://api-clone-voice.onrender.com";
+  const RENDER_BACKEND_URL = RENDER_BASE + "/api/clone-voice";
 
   const videoPlayer = document.getElementById('videoPlayer');
   const videoInput = document.getElementById('videoInput');
@@ -76,11 +84,24 @@
   const statusText = document.getElementById('statusText');
   const clipsContainer = document.getElementById('clipsContainer');
   const charList = document.getElementById('charList');
+  const serverStatus = document.getElementById('serverStatus');
 
   let mediaRecorder, audioChunks = [], lastStartTime = 0;
   let recordedClips = [];
   let selectedCharId = "original";
   let db;
+
+  // --- AUTO WAKE-UP RENDER SERVER ON PAGE LOAD ---
+  async function wakeServer() {
+    try {
+      await fetch(RENDER_BASE, { mode: 'no-cors' });
+      serverStatus.textContent = "🟢 AI Server Ready";
+      serverStatus.classList.add("ready");
+    } catch (e) {
+      serverStatus.textContent = "🟠 Offline Mode Ready";
+    }
+  }
+  wakeServer();
 
   // --- INDEXEDDB: PERMANENT CHARACTER STORAGE ---
   const req = indexedDB.open("DubbedInVoicesDB", 1);
@@ -93,21 +114,36 @@
   function loadSavedCharacters() {
     const tx = db.transaction("characters", "readonly");
     tx.objectStore("characters").getAll().onsuccess = e => {
-      charList.innerHTML = `<button class="char-btn ${selectedCharId === 'original' ? 'active' : ''}" onclick="selectChar('original', this)">🎤 My Original Voice</button>`;
+      charList.innerHTML = `
+        <div class="char-wrap ${selectedCharId === 'original' ? 'active' : ''}">
+          <button class="char-btn" onclick="selectChar('original')">🎤 My Original Voice</button>
+        </div>
+      `;
       e.target.result.forEach(c => {
-        const btn = document.createElement('button');
-        btn.className = `char-btn ${selectedCharId == c.id ? 'active' : ''}`;
-        btn.textContent = `✨ ${c.name}`;
-        btn.onclick = () => selectChar(c.id, btn);
-        charList.appendChild(btn);
+        const wrap = document.createElement('div');
+        wrap.className = `char-wrap ${selectedCharId == c.id ? 'active' : ''}`;
+        wrap.innerHTML = `
+          <button class="char-btn" onclick="selectChar(${c.id})">✨ ${c.name}</button>
+          <button class="del-char" title="Delete" onclick="deleteChar(${c.id})">×</button>
+        `;
+        charList.appendChild(wrap);
       });
     };
   }
 
-  window.selectChar = (id, btnEl) => {
+  window.selectChar = (id) => {
     selectedCharId = id;
-    document.querySelectorAll('.char-btn').forEach(b => b.classList.remove('active'));
-    btnEl.classList.add('active');
+    loadSavedCharacters();
+  };
+
+  window.deleteChar = (id) => {
+    if (!confirm("Kya is character ko delete karna hai?")) return;
+    const tx = db.transaction("characters", "readwrite");
+    tx.objectStore("characters").delete(id);
+    tx.oncomplete = () => {
+      if (selectedCharId == id) selectedCharId = "original";
+      loadSavedCharacters();
+    };
   };
 
   document.getElementById('saveCharBtn').onclick = () => {
@@ -118,6 +154,7 @@
     tx.objectStore("characters").add({ name, sampleBlob: file });
     tx.oncomplete = () => {
       document.getElementById('charName').value = "";
+      document.getElementById('charSample').value = "";
       loadSavedCharacters();
       alert(`${name} save ho gaya! Ab seedha button par touch karke dub karein.`);
     };
@@ -126,8 +163,34 @@
   // --- VIDEO LOAD ---
   videoInput.onchange = e => {
     const file = e.target.files[0];
-    if (file) videoPlayer.src = URL.createObjectURL(file);
+    if (file) {
+      videoPlayer.src = URL.createObjectURL(file);
+      videoPlayer.load();
+      statusText.textContent = `Video load ho gaya (${file.name}). Ab character chunein aur Start dabayein!`;
+    }
   };
+
+  // --- OFFLINE VOICE BOOST + SWEET PITCH FALLBACK ---
+  async function processOfflineVoice(blob, makeSweetGirl) {
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = await audioCtx.decodeAudioData(await blob.arrayBuffer());
+    const rate = makeSweetGirl ? 1.28 : 1.0; // Girl pitch shift if AI busy
+    const newLen = Math.floor(buf.length / rate);
+    const offlineCtx = new OfflineAudioContext(1, newLen, buf.sampleRate);
+    const src = offlineCtx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+
+    // Mic Volume Boost (1.8x) for Vivo phone mic
+    const gainNode = offlineCtx.createGain();
+    gainNode.gain.value = 1.8;
+
+    src.connect(gainNode);
+    gainNode.connect(offlineCtx.destination);
+    src.start(0);
+    const rendered = await offlineCtx.startRendering();
+    return audioBufferToWav(rendered);
+  }
 
   // --- LIVE DUBBING + MISTAKE UNDO ---
   recBtn.onclick = async () => {
@@ -140,36 +203,45 @@
     mediaRecorder.onstop = async () => {
       videoPlayer.pause();
       const rawBlob = new Blob(audioChunks, { type: 'audio/webm' });
-      statusText.textContent = "Processing voice...";
 
-      let finalUrl = URL.createObjectURL(rawBlob);
-      let finalBlob = rawBlob;
-      let charLabel = "My Voice";
+      let finalBlob = await processOfflineVoice(rawBlob, false);
+      let finalUrl = URL.createObjectURL(finalBlob);
+      let charLabel = "My Voice (Boosted)";
 
       if (selectedCharId !== "original") {
         const charObj = await new Promise(res => {
           db.transaction("characters").objectStore("characters").get(Number(selectedCharId)).onsuccess = e => res(e.target.result);
         });
         charLabel = charObj.name;
-        statusText.textContent = `${charLabel} ki awaaz mein badla ja raha hai...`;
+        statusText.textContent = `⏳ ${charLabel} ki awaaz ban rahi hai (20-30 sec rukhein)...`;
+
         const fd = new FormData();
         fd.append("source", rawBlob, "source.webm");
         fd.append("target", charObj.sampleBlob, "target.wav");
+
         try {
           const resp = await fetch(RENDER_BACKEND_URL, { method: "POST", body: fd });
           const data = await resp.json();
-          if (data.success) {
+          if (data.success && data.audioUrl) {
             finalUrl = data.audioUrl;
             finalBlob = await (await fetch(finalUrl)).blob();
+            statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar ho gayi!`;
+          } else {
+            throw new Error(data.error || "AI busy");
           }
         } catch (err) {
-          alert("Backend connect nahi hua, original voice save ki gayi hai.");
+          // Offline Sweet-Girl Pitch Backup agar AI server busy ho
+          finalBlob = await processOfflineVoice(rawBlob, true);
+          finalUrl = URL.createObjectURL(finalBlob);
+          charLabel = charObj.name + " (Sweet Pitch)";
+          statusText.textContent = `⚡ AI Server busy tha, isliye offline Sweet Pitch voice bana di gayi hai!`;
         }
+      } else {
+        statusText.textContent = `✅ Line save ho gayi (${lastStartTime.toFixed(1)}s par).`;
       }
 
       recordedClips.push({ id: Date.now(), startTime: lastStartTime, charName: charLabel, blob: finalBlob, url: finalUrl });
       renderClips();
-      statusText.textContent = `Line save ho gayi (${lastStartTime.toFixed(1)}s par). Galti hui ho toh 'Last Galti Undo' dabayein!`;
     };
 
     videoPlayer.muted = true;
@@ -191,15 +263,15 @@
     const removed = recordedClips.pop();
     videoPlayer.currentTime = removed.startTime;
     renderClips();
-    statusText.textContent = `↩️ Galti hata di gayi! Video wapas ${removed.startTime.toFixed(1)}s par aa gaya hai, ab dobara Start dabayein.`;
+    statusText.textContent = `↩️ Galti hata di gayi! Video wapas ${removed.startTime.toFixed(1)}s par hai.`;
   };
 
-  function deleteClip(id, time) {
+  window.deleteClip = (id, time) => {
     recordedClips = recordedClips.filter(c => c.id !== id);
     videoPlayer.currentTime = time;
     renderClips();
-    statusText.textContent = `Clip delete ho gayi. Video ${time.toFixed(1)}s par set hai—ab dobara record kar sakte hain.`;
-  }
+    statusText.textContent = `Clip delete ho gayi. Video ${time.toFixed(1)}s par set hai.`;
+  };
 
   function renderClips() {
     if (recordedClips.length === 0) {
@@ -210,9 +282,9 @@
       <div class="clip-item">
         <div>
           <span class="badge">${c.startTime.toFixed(1)}s</span> <b>${c.charName}</b>
-          <audio src="${c.url}" controls style="height:26px; vertical-align:middle; margin-left:6px;"></audio>
+          <audio src="${c.url}" controls style="height:28px; vertical-align:middle; margin-top:4px; display:block;"></audio>
         </div>
-        <button class="sec" style="padding:4px 8px; font-size:12px;" onclick="deleteClip(${c.id}, ${c.startTime})">🗑️ Re-record</button>
+        <button class="sec" style="padding:6px 10px; font-size:12px;" onclick="deleteClip(${c.id}, ${c.startTime})">🗑️ Re-record</button>
       </div>
     `).join('');
   }
