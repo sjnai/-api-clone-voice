@@ -24,6 +24,7 @@
     .badge { font-size: 11px; background: #0369a1; padding: 2px 6px; border-radius: 4px; }
     .server-pill { font-size: 11px; padding: 3px 8px; border-radius: 99px; background: #334155; color: #fbbf24; }
     .server-pill.ready { background: #065f46; color: #6ee7b7; }
+    #errorBox { display: none; background: #450a0a; border: 1px solid #ef4444; color: #fecaca; padding: 10px; border-radius: 8px; font-size: 12px; margin-top: 8px; word-break: break-word; }
   </style>
 </head>
 <body>
@@ -42,6 +43,7 @@
       <button id="undoBtn" class="sec">↩️ Last Galti Undo</button>
     </div>
     <p id="statusText" style="font-size:12px; color:#94a3b8; margin:6px 0 0;">Video select karein, neeche se character chunein, aur Start dabayein.</p>
+    <div id="errorBox"></div>
   </div>
 
   <!-- 2. SAVED CHARACTER VOICES -->
@@ -56,7 +58,7 @@
         <option value="1.22">👧 Girl / Sweet Voice (High Pitch)</option>
         <option value="0.88">👦 Boy / Hero Voice (Deep Pitch)</option>
         <option value="0.78">🧙‍♂️ Old Master / Heavy Villain</option>
-        <option value="1.0">🎤 Natural Tone (Only AI Sample)</option>
+        <option value="1.0">🎤 Natural Tone</option>
       </select>
       <input type="file" id="charSample" accept="audio/*,video/*" />
       <button id="saveCharBtn">💾 Permanently Save Character</button>
@@ -88,6 +90,7 @@
   const stopBtn = document.getElementById('stopBtn');
   const undoBtn = document.getElementById('undoBtn');
   const statusText = document.getElementById('statusText');
+  const errorBox = document.getElementById('errorBox');
   const clipsContainer = document.getElementById('clipsContainer');
   const charList = document.getElementById('charList');
   const serverStatus = document.getElementById('serverStatus');
@@ -150,19 +153,42 @@
     };
   };
 
-  document.getElementById('saveCharBtn').onclick = () => {
+  // --- CONVERT ANY AUDIO/VIDEO BLOB TO CLEAN 16kHz WAV ---
+  async function convertBlobToCleanWav(blob, maxSeconds = 15) {
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const decoded = await audioCtx.decodeAudioData(await blob.arrayBuffer());
+    const targetRate = 16000;
+    const duration = Math.min(decoded.duration, maxSeconds);
+    const offlineCtx = new OfflineAudioContext(1, Math.ceil(duration * targetRate), targetRate);
+    const src = offlineCtx.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offlineCtx.destination);
+    src.start(0);
+    const rendered = await offlineCtx.startRendering();
+    return audioBufferToWav(rendered);
+  }
+
+  document.getElementById('saveCharBtn').onclick = async () => {
     const name = document.getElementById('charName').value.trim();
     const toneRate = parseFloat(document.getElementById('charTone').value);
     const file = document.getElementById('charSample').files[0];
     if (!name || !file) return alert("Naam aur audio sample dono daalein!");
-    const tx = db.transaction("characters", "readwrite");
-    tx.objectStore("characters").add({ name, toneRate, sampleBlob: file });
-    tx.oncomplete = () => {
-      document.getElementById('charName').value = "";
-      document.getElementById('charSample').value = "";
-      loadSavedCharacters();
-      alert(`${name} save ho gaya!`);
-    };
+
+    statusText.textContent = "⏳ Sample file ko WAV mein taiyar karke save kiya ja raha hai...";
+    try {
+      const cleanWav = await convertBlobToCleanWav(file, 15);
+      const tx = db.transaction("characters", "readwrite");
+      tx.objectStore("characters").add({ name, toneRate, sampleBlob: cleanWav });
+      tx.oncomplete = () => {
+        document.getElementById('charName').value = "";
+        document.getElementById('charSample').value = "";
+        loadSavedCharacters();
+        statusText.textContent = `✅ ${name} save ho gaya!`;
+        alert(`${name} save ho gaya!`);
+      };
+    } catch (e) {
+      alert("Is file se audio nahi nikal paya: " + e.message);
+    }
   };
 
   videoInput.onchange = e => {
@@ -174,7 +200,6 @@
     }
   };
 
-  // --- CHARACTER-SPECIFIC PITCH + GAIN PROCESSOR ---
   async function processOfflineVoice(blob, customRate) {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const buf = await audioCtx.decodeAudioData(await blob.arrayBuffer());
@@ -196,6 +221,7 @@
   }
 
   recBtn.onclick = async () => {
+    errorBox.style.display = "none";
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     mediaRecorder = new MediaRecorder(stream);
     audioChunks = [];
@@ -215,29 +241,35 @@
           db.transaction("characters").objectStore("characters").get(Number(selectedCharId)).onsuccess = e => res(e.target.result);
         });
         charLabel = charObj.name;
-        statusText.textContent = `⏳ ${charLabel} ki AI voice ban rahi hai...`;
-
-        const fd = new FormData();
-        fd.append("source", rawBlob, "source.webm");
-        fd.append("target", charObj.sampleBlob, "target.wav");
+        statusText.textContent = `⏳ ${charLabel} ki AI voice ban rahi hai (15-30 sec rukhein)...`;
 
         try {
+          // Dono files ko clean WAV bana kar bhej rahe hain
+          const sourceWav = await convertBlobToCleanWav(finalBlob, 30);
+          const targetWav = await convertBlobToCleanWav(charObj.sampleBlob, 15);
+
+          const fd = new FormData();
+          fd.append("source", sourceWav, "source.wav");
+          fd.append("target", targetWav, "target.wav");
+
           const resp = await fetch(RENDER_BACKEND_URL, { method: "POST", body: fd });
           const data = await resp.json();
+
           if (data.success && data.audioUrl) {
             finalUrl = data.audioUrl;
             finalBlob = await (await fetch(finalUrl)).blob();
             statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar!`;
           } else {
-            throw new Error(data.error || "Server error");
+            throw new Error(data.error || "Unknown server error");
           }
         } catch (err) {
-          // Har character ka apna alag toneRate use hoga (Girl=1.22, Boy=0.88)
-          const fallbackRate = charObj.toneRate || (charObj.name.toLowerCase().includes('girl') ? 1.22 : 0.88);
+          errorBox.style.display = "block";
+          errorBox.textContent = "Asli AI Error Details: " + err.message;
+          const fallbackRate = charObj.toneRate || 1.0;
           finalBlob = await processOfflineVoice(rawBlob, fallbackRate);
           finalUrl = URL.createObjectURL(finalBlob);
           charLabel = `${charObj.name} (Offline Tone)`;
-          statusText.textContent = `⚠️ AI Error (${err.message}) — isliye ${charObj.name} ka alag offline tone lagaya gaya hai.`;
+          statusText.textContent = `⚠️ AI fail hua, offline tone lagaya gaya hai (neeche laal box mein wajah dekhein).`;
         }
       } else {
         statusText.textContent = `✅ Line save ho gayi (${lastStartTime.toFixed(1)}s par).`;
