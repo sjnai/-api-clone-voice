@@ -244,7 +244,6 @@
         statusText.textContent = `⏳ ${charLabel} ki AI voice ban rahi hai (15-30 sec rukhein)...`;
 
         try {
-          // Dono files ko clean WAV bana kar bhej rahe hain
           const sourceWav = await convertBlobToCleanWav(finalBlob, 30);
           const targetWav = await convertBlobToCleanWav(charObj.sampleBlob, 15);
 
@@ -255,9 +254,9 @@
           const resp = await fetch(RENDER_BACKEND_URL, { method: "POST", body: fd });
           const data = await resp.json();
 
-          if (data.success && data.audioUrl) {
-            finalUrl = data.audioUrl;
-            finalBlob = await (await fetch(finalUrl)).blob();
+          if (data.success && data.audioBase64) {
+            finalBlob = await (await fetch(data.audioBase64)).blob();
+            finalUrl = URL.createObjectURL(finalBlob);
             statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar!`;
           } else {
             throw new Error(data.error || "Unknown server error");
