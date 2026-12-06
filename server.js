@@ -25,22 +25,34 @@ app.post('/api/clone-voice', upload.fields([{ name: 'source' }, { name: 'target'
     const result = await client.predict("/predict", [
       handle_file(sourceBlob),
       handle_file(targetBlob),
-      10,    // diffusion_steps
-      1.0,   // length_adjust
-      0.7,   // inference_cfg_rate
-      true,  // f0_condition
-      true,  // auto_f0_adjust
-      0      // pitch_shift
+      10,
+      1.0,
+      0.7,
+      true,
+      true,
+      0
     ]);
 
     const outData = Array.isArray(result.data) ? result.data[0] : result.data;
     const audioUrl = typeof outData === 'string' ? outData : outData?.url;
 
     if (!audioUrl) {
-      throw new Error('AI ne empty response bheja');
+      throw new Error('AI ne empty audio response bheja');
     }
 
-    res.json({ success: true, audioUrl });
+    // Server par hi audio download karke Base64 mein bhejna (No CORS / 0:00 bug)
+    const audioResp = await fetch(audioUrl);
+    if (!audioResp.ok) {
+      throw new Error('Hugging Face audio download failed: ' + audioResp.status);
+    }
+    const arrayBuffer = await audioResp.arrayBuffer();
+    const base64Audio = Buffer.from(arrayBuffer).toString('base64');
+    const mimeType = audioResp.headers.get('content-type') || 'audio/wav';
+
+    res.json({
+      success: true,
+      audioBase64: `data:${mimeType};base64,${base64Audio}`
+    });
   } catch (err) {
     console.error('Clone Error:', err);
     res.status(500).json({ success: false, error: err.message || String(err) });
