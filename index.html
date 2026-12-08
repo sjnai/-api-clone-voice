@@ -100,6 +100,16 @@
   let selectedCharId = "original";
   let db;
 
+  function base64ToBlob(base64, mimeType) {
+    const cleanB64 = base64.includes(',') ? base64.split(',')[1] : base64;
+    const byteChars = atob(cleanB64);
+    const byteNumbers = new Array(byteChars.length);
+    for (let i = 0; i < byteChars.length; i++) {
+      byteNumbers[i] = byteChars.charCodeAt(i);
+    }
+    return new Blob([new Uint8Array(byteNumbers)], { type: mimeType || 'audio/wav' });
+  }
+
   async function wakeServer() {
     try {
       const r = await fetch(RENDER_BASE);
@@ -153,7 +163,6 @@
     };
   };
 
-  // --- CONVERT ANY AUDIO/VIDEO BLOB TO CLEAN 16kHz WAV ---
   async function convertBlobToCleanWav(blob, maxSeconds = 15) {
     const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
     const decoded = await audioCtx.decodeAudioData(await blob.arrayBuffer());
@@ -255,7 +264,10 @@
           const data = await resp.json();
 
           if (data.success && data.audioBase64) {
-            finalBlob = await (await fetch(data.audioBase64)).blob();
+            finalBlob = base64ToBlob(data.audioBase64, data.mimeType || 'audio/wav');
+            if (finalBlob.size < 100) {
+              throw new Error("AI se khali audio file aayi");
+            }
             finalUrl = URL.createObjectURL(finalBlob);
             statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar!`;
           } else {
@@ -315,7 +327,7 @@
       <div class="clip-item">
         <div>
           <span class="badge">${c.startTime.toFixed(1)}s</span> <b>${c.charName}</b>
-          <audio src="${c.url}" controls style="height:28px; vertical-align:middle; margin-top:4px; display:block;"></audio>
+          <audio src="${c.url}" controls preload="metadata" style="height:28px; vertical-align:middle; margin-top:4px; display:block;"></audio>
         </div>
         <button class="sec" style="padding:6px 10px; font-size:12px;" onclick="deleteClip(${c.id}, ${c.startTime})">🗑️ Re-record</button>
       </div>
