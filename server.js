@@ -48,13 +48,15 @@ app.post('/api/clone-voice', upload.fields([{ name: 'source' }, { name: 'target'
     if (!audioResp.ok) {
       throw new Error('Hugging Face audio download failed: ' + audioResp.status);
     }
+
     const arrayBuffer = await audioResp.arrayBuffer();
     const base64Audio = Buffer.from(arrayBuffer).toString('base64');
     const mimeType = audioResp.headers.get('content-type') || 'audio/wav';
 
     res.json({
       success: true,
-      audioBase64: `data:${mimeType};base64,${base64Audio}`
+      audioBase64: base64Audio,
+      mimeType: mimeType
     });
   } catch (err) {
     console.error('Clone Error:', err);
