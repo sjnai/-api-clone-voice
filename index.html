@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dubbed.in — Pro Mobile Dubbing Studio</title>
+  <title>Dubbed.in — Pro Mobile Dubbing Studio (v2.5)</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, sans-serif; }
     body { background: #0f172a; color: #f8fafc; margin: 0; padding: 14px; }
@@ -32,7 +32,7 @@
   <!-- 1. VIDEO + LIVE DUBBING + MISTAKE UNDO -->
   <div class="card">
     <h2>
-      <span>1. Video Live Dubbing</span>
+      <span>1. Video Live Dubbing <small style="font-size:11px;color:#64748b;">v2.5</small></span>
       <span id="serverStatus" class="server-pill">🟡 AI Server Waking...</span>
     </h2>
     <input type="file" id="videoInput" accept="video/*" />
@@ -100,14 +100,14 @@
   let selectedCharId = "original";
   let db;
 
-  function base64ToBlob(base64, mimeType) {
+  function base64ToArrayBuffer(base64) {
     const cleanB64 = base64.includes(',') ? base64.split(',')[1] : base64;
     const byteChars = atob(cleanB64);
-    const byteNumbers = new Array(byteChars.length);
+    const bytes = new Uint8Array(byteChars.length);
     for (let i = 0; i < byteChars.length; i++) {
-      byteNumbers[i] = byteChars.charCodeAt(i);
+      bytes[i] = byteChars.charCodeAt(i);
     }
-    return new Blob([new Uint8Array(byteNumbers)], { type: mimeType || 'audio/wav' });
+    return bytes.buffer;
   }
 
   async function wakeServer() {
@@ -264,12 +264,13 @@
           const data = await resp.json();
 
           if (data.success && data.audioBase64) {
-            finalBlob = base64ToBlob(data.audioBase64, data.mimeType || 'audio/wav');
-            if (finalBlob.size < 100) {
-              throw new Error("AI se khali audio file aayi");
-            }
+            // Decode kisi bhi format (MP3/FLAC/WAV) ko aur 100% pure playable WAV banayein
+            const rawBuffer = base64ToArrayBuffer(data.audioBase64);
+            const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const decodedAudio = await audioCtx.decodeAudioData(rawBuffer);
+            finalBlob = audioBufferToWav(decodedAudio);
             finalUrl = URL.createObjectURL(finalBlob);
-            statusText.textContent = `✅ ${charLabel} ki exact AI voice taiyar!`;
+            statusText.textContent = `✅ ${charLabel} ki AI voice taiyar (${decodedAudio.duration.toFixed(1)}s)!`;
           } else {
             throw new Error(data.error || "Unknown server error");
           }
