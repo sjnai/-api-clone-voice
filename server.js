@@ -17,7 +17,9 @@ app.post('/api/clone-voice', upload.fields([{ name: 'source' }, { name: 'target'
     const targetAudio = req.files['target'][0];
 
     const { Client, handle_file } = await import('@gradio/client');
-    const client = await Client.connect("Plachta/Seed-VC");
+    const client = await Client.connect("Plachta/Seed-VC", {
+      hf_token: process.env.HF_TOKEN
+    });
 
     const sourceBlob = new Blob([sourceAudio.buffer], { type: 'audio/wav' });
     const targetBlob = new Blob([targetAudio.buffer], { type: 'audio/wav' });
@@ -40,8 +42,9 @@ app.post('/api/clone-voice', upload.fields([{ name: 'source' }, { name: 'target'
       throw new Error('AI ne empty audio response bheja');
     }
 
-    // Server par hi audio download karke Base64 mein bhejna (No CORS / 0:00 bug)
-    const audioResp = await fetch(audioUrl);
+    const audioResp = await fetch(audioUrl, {
+      headers: process.env.HF_TOKEN ? { Authorization: `Bearer ${process.env.HF_TOKEN}` } : {}
+    });
     if (!audioResp.ok) {
       throw new Error('Hugging Face audio download failed: ' + audioResp.status);
     }
